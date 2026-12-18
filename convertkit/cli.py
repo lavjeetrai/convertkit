@@ -27,6 +27,7 @@ from convertkit.core.images import (
     resize_image,
     resize_image_preset,
     strip_exif,
+    transform_image,
 )
 from convertkit.core.pdf import (
     compress_pdf,
@@ -189,6 +190,23 @@ def execute_batch_action(
 
         elif aid == "img-strip-exif":
             res = strip_exif(src, output_dir=out_dir)
+            outputs.append(res.output_path)
+            details_list.append(res.details)
+
+        elif aid == "img-rotate":
+            transform = str(merged_params.get("transform") or "").strip()
+            if not transform:
+                raise InvalidParameterError(
+                    "Specify a transform with --transform "
+                    "(rotate_90, rotate_180, rotate_270, flip_h, flip_v)."
+                )
+            quality = int(merged_params.get("quality", config.default_jpeg_quality))
+            res = transform_image(
+                src,
+                transform=transform,  # type: ignore[arg-type]
+                output_dir=out_dir,
+                quality=quality,
+            )
             outputs.append(res.output_path)
             details_list.append(res.details)
 
@@ -415,6 +433,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--preset", choices=("instagram", "whatsapp", "passport", "hd", "full_hd"), default=None)
     parser.add_argument("--target-kb", type=int, default=None, help="Target max size in KB.")
     parser.add_argument("--quality", type=int, default=None, help="Encoder quality (10-100).")
+    parser.add_argument(
+        "--transform",
+        choices=("rotate_90", "rotate_180", "rotate_270", "flip_h", "flip_v"),
+        default=None,
+        help="Image rotation or flip operation for img-rotate.",
+    )
     parser.add_argument("--dpi", type=int, default=None, help="Render DPI for PDF conversions.")
     parser.add_argument("--image-format", choices=("png", "jpg", "jpeg"), default=None)
     parser.add_argument("--split-mode", choices=("all", "range"), default=None)
@@ -458,6 +482,8 @@ def _extract_cli_params(args: argparse.Namespace) -> dict[str, Any]:
         params["target_kb"] = args.target_kb
     if args.quality is not None:
         params["quality"] = args.quality
+    if args.transform is not None:
+        params["transform"] = args.transform
     if args.dpi is not None:
         params["dpi"] = args.dpi
     if args.image_format is not None:
@@ -491,6 +517,8 @@ def _needs_interactive_input(action_id: str, cli_params: dict[str, Any]) -> bool
         return "preset" not in cli_params
     if aid == "img-compress":
         return "target_kb" not in cli_params
+    if aid == "img-rotate":
+        return "transform" not in cli_params
     if aid == "pdf-to-images":
         return "image_format" not in cli_params and "dpi" not in cli_params
     if aid == "pdf-split":

@@ -129,6 +129,15 @@ def _build_actions() -> list[ActionSpec]:
             menu_order=31,
         ),
         ActionSpec(
+            id="img-rotate",
+            label="Rotate / Flip Image...",
+            category="image",
+            description="Rotate images 90°, 180°, 270° clockwise or flip horizontally and vertically.",
+            extensions=IMAGE_EXTENSIONS,
+            needs_dialog=True,
+            menu_order=32,
+        ),
+        ActionSpec(
             id="img-to-pdf",
             label="Convert to PDF",
             category="pdf",

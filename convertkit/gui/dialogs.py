@@ -294,6 +294,112 @@ class CompressImageDialog(QDialog):
         return {"target_kb": self.kb_spin.value()}
 
 
+class RotateFlipImageDialog(QDialog):
+    """Dialog for selecting an image rotation/flip transform and optional output folder."""
+
+    def __init__(
+        self,
+        first_image: Path | None = None,
+        file_count: int = 1,
+        config: AppConfig | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("ConvertKit — Rotate / Flip Image")
+        self.setWindowIcon(create_app_icon())
+        self.setMinimumWidth(400)
+        self._first_image = first_image
+
+        layout = QVBoxLayout(self)
+
+        if first_image is not None:
+            label_text = f"File: {first_image.name}"
+            if file_count > 1:
+                label_text += f"  (+{file_count - 1} more)"
+            info = QLabel(label_text)
+            info.setStyleSheet("font-weight: 600; color: #334155;")
+            layout.addWidget(info)
+
+        form = QFormLayout()
+
+        self.transform_combo = QComboBox()
+        for label, key in [
+            ("Rotate 90° clockwise", "rotate_90"),
+            ("Rotate 180°", "rotate_180"),
+            ("Rotate 270° clockwise", "rotate_270"),
+            ("Flip horizontally", "flip_h"),
+            ("Flip vertically", "flip_v"),
+        ]:
+            self.transform_combo.addItem(label, key)
+        form.addRow("Transformation:", self.transform_combo)
+
+        custom_default = (
+            config.custom_output_dir.strip()
+            if config is not None and config.output_mode == "custom"
+            else ""
+        )
+        out_row = QHBoxLayout()
+        self.output_dir_input = QLineEdit()
+        self.output_dir_input.setPlaceholderText(
+            f"Default: {custom_default}"
+            if custom_default
+            else "Same folder as source image (default)"
+        )
+        self.browse_btn = QPushButton("Browse...")
+        self.browse_btn.clicked.connect(self._browse_output_dir)
+        out_row.addWidget(self.output_dir_input, stretch=1)
+        out_row.addWidget(self.browse_btn)
+        form.addRow("Output folder:", out_row)
+
+        layout.addLayout(form)
+
+        note = QLabel("Creates a new rotated or flipped image without modifying the original file.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #64748B; font-size: 12px;")
+        layout.addWidget(note)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._validate_and_accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _browse_output_dir(self) -> None:
+        start_dir = self.output_dir_input.text().strip() or (
+            str(self._first_image.parent) if self._first_image is not None else str(Path.home())
+        )
+        chosen = QFileDialog.getExistingDirectory(
+            self,
+            "Choose Output Folder",
+            start_dir,
+        )
+        if chosen:
+            self.output_dir_input.setText(chosen)
+
+    def _validate_and_accept(self) -> None:
+        out_dir_text = self.output_dir_input.text().strip()
+        if out_dir_text and Path(out_dir_text).is_file():
+            QMessageBox.warning(
+                self,
+                "Invalid Output Folder",
+                "The selected output path is a file. Please choose a folder.",
+            )
+            self.output_dir_input.setFocus()
+            return
+        self.accept()
+
+    def get_params(self) -> dict[str, Any]:
+        """Return selected image transformation and optional output directory."""
+        params: dict[str, Any] = {
+            "transform": str(self.transform_combo.currentData()),
+        }
+        out_dir = self.output_dir_input.text().strip()
+        if out_dir:
+            params["output_dir"] = out_dir
+        return params
+
+
 class PdfToImagesDialog(QDialog):
     """Dialog for selecting output format and DPI when exporting PDF pages to images."""
 
@@ -836,6 +942,16 @@ def prompt_params_for_action(
 
     if aid == "img-compress":
         dlg = CompressImageDialog(parent, default_kb=cfg.default_compress_kb)
+        return dlg.get_params() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
+    if aid == "img-rotate":
+        first_image = files[0] if files else None
+        dlg = RotateFlipImageDialog(
+            first_image=first_image,
+            file_count=len(files),
+            config=cfg,
+            parent=parent,
+        )
         return dlg.get_params() if dlg.exec() == QDialog.DialogCode.Accepted else None
 
     if aid == "pdf-to-images":

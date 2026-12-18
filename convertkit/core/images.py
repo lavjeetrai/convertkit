@@ -1,4 +1,4 @@
-"""Offline image conversion, resizing, compression, and EXIF stripping."""
+"""Offline image conversion, resizing, rotation/flip, compression, and EXIF stripping."""
 
 from __future__ import annotations
 
@@ -60,6 +60,15 @@ RESIZE_PRESETS: dict[str, tuple[str, int, int]] = {
 }
 
 FitMode = Literal["fit", "fill", "stretch"]
+ImageTransform = Literal["rotate_90", "rotate_180", "rotate_270", "flip_h", "flip_v"]
+
+_IMAGE_TRANSFORMS: dict[str, tuple[Image.Transpose, str, str]] = {
+    "rotate_90": (Image.Transpose.ROTATE_270, "_rotated_90", "Rotated 90° clockwise"),
+    "rotate_180": (Image.Transpose.ROTATE_180, "_rotated_180", "Rotated 180°"),
+    "rotate_270": (Image.Transpose.ROTATE_90, "_rotated_270", "Rotated 270° clockwise"),
+    "flip_h": (Image.Transpose.FLIP_LEFT_RIGHT, "_flipped_h", "Flipped horizontally"),
+    "flip_v": (Image.Transpose.FLIP_TOP_BOTTOM, "_flipped_v", "Flipped vertically"),
+}
 
 
 @dataclass(frozen=True)
@@ -460,4 +469,45 @@ def strip_exif(
         width=clean.width,
         height=clean.height,
         details="Stripped EXIF and embedded metadata",
+    )
+
+
+def transform_image(
+    input_path: str | Path,
+    transform: ImageTransform,
+    output_dir: Path | None = None,
+    quality: int = 92,
+) -> ImageOperationResult:
+    """Rotate (90/180/270 deg clockwise) or flip (horizontal/vertical) an image."""
+    if not isinstance(transform, str):
+        valid = ", ".join(_IMAGE_TRANSFORMS.keys())
+        raise InvalidParameterError(f"Invalid transform '{transform}'. Valid transforms: {valid}.")
+
+    key = transform.strip().lower()
+    if key not in _IMAGE_TRANSFORMS:
+        valid = ", ".join(_IMAGE_TRANSFORMS.keys())
+        raise InvalidParameterError(f"Unknown transform '{transform}'. Valid transforms: {valid}.")
+
+    transpose_op, suffix, label = _IMAGE_TRANSFORMS[key]
+    src = ensure_file_exists(input_path)
+    original_size = src.stat().st_size
+
+    img = _open_image(src)
+    transformed = img.transpose(transpose_op)
+    if "icc_profile" in img.info and "icc_profile" not in transformed.info:
+        transformed.info["icc_profile"] = img.info["icc_profile"]
+
+    pillow_format, out_ext = _infer_output_format(src)
+    out_path = unique_output_path(src, suffix=suffix, new_ext=out_ext, output_dir=output_dir)
+
+    _save_image(transformed, out_path, pillow_format=pillow_format, quality=quality)
+    output_size = out_path.stat().st_size
+
+    return ImageOperationResult(
+        output_path=out_path,
+        original_size=original_size,
+        output_size=output_size,
+        width=transformed.width,
+        height=transformed.height,
+        details=f"{label} ({transformed.width}x{transformed.height})",
     )
